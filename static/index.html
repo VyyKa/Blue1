@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WAF Analyzer – Dashboard</title>
+    <style>
+        :root {
+            --bg: #0f1117;
+            --surface: #1a1d27;
+            --border: #2d3145;
+            --primary: #4f8ff7;
+            --danger: #ef4444;
+            --safe: #22c55e;
+            --text: #e2e8f0;
+            --muted: #94a3b8;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 1.5rem 1rem;
+        }
+
+        h1 { font-size: 1.6rem; font-weight: 600; margin-bottom: 0.25rem; }
+        .subtitle { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.25rem; }
+
+        /* ---- Tabs ---- */
+        .tab-bar {
+            display: flex;
+            gap: 0;
+            width: 100%;
+            max-width: 900px;
+            border-bottom: 2px solid var(--border);
+            margin-bottom: 1.5rem;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 0.7rem 0.5rem;
+            background: transparent;
+            border: none;
+            border-bottom: 3px solid transparent;
+            color: var(--muted);
+            font-size: 0.92rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: color 0.2s, border-color 0.2s;
+            text-align: center;
+        }
+
+        .tab-btn:hover { color: var(--text); }
+        .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+        .tab-panel { display: none; width: 100%; max-width: 900px; }
+        .tab-panel.active { display: block; }
+
+        /* ---- Shared card ---- */
+        .container { display: flex; flex-direction: column; gap: 1.5rem; }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.5rem;
+        }
+
+        .card h2 {
+            font-size: 1rem;
+            margin-bottom: 1rem;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        label { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.3rem; }
+
+        textarea, input[type="text"] {
+            width: 100%;
+            padding: 0.75rem;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text);
+            font-family: 'Cascadia Code', 'Fira Code', monospace;
+            font-size: 0.82rem;
+            line-height: 1.5;
+            outline: none;
+            resize: vertical;
+            transition: border-color 0.2s;
+        }
+
+        textarea:focus, input[type="text"]:focus { border-color: var(--primary); }
+
+        .hint { font-size: 0.72rem; color: var(--muted); margin-top: 0.4rem; line-height: 1.4; }
+
+        .btn-primary {
+            width: 100%;
+            padding: 0.75rem;
+            background: var(--primary);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s;
+            margin-top: 0.75rem;
+        }
+
+        .btn-primary:hover { opacity: 0.9; }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* ---- Result panel (Tab 1) ---- */
+        .result-panel { display: none; }
+        .result-panel.visible { display: block; }
+
+        .verdict-badge {
+            display: inline-block;
+            padding: 0.3rem 0.9rem;
+            border-radius: 20px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .verdict-badge.malicious { background: rgba(239,68,68,0.15); color: var(--danger); border: 1px solid var(--danger); }
+        .verdict-badge.benign    { background: rgba(34,197,94,0.15); color: var(--safe); border: 1px solid var(--safe); }
+        .verdict-badge.pending   { background: rgba(251,191,36,0.15); color: #fbbf24; border: 1px solid #fbbf24; }
+        .verdict-badge.error     { background: rgba(239,68,68,0.10); color: var(--danger); border: 1px solid var(--danger); }
+
+        .spinner {
+            display: inline-block; width: 14px; height: 14px;
+            border: 2px solid #fbbf2466; border-top-color: #fbbf24;
+            border-radius: 50%; animation: spin 0.8s linear infinite;
+            vertical-align: middle; margin-right: 0.4rem;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .result-meta { margin-top: 1rem; font-size: 0.85rem; line-height: 1.8; }
+        .result-meta span.key { color: var(--muted); margin-right: 0.4rem; }
+
+        pre.raw-json {
+            margin-top: 1rem; background: var(--bg); border: 1px solid var(--border);
+            border-radius: 8px; padding: 1rem; font-size: 0.8rem;
+            overflow-x: auto; white-space: pre-wrap; word-break: break-word;
+        }
+
+        .error-msg { color: var(--danger); font-size: 0.9rem; }
+
+        .presets { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+        .presets button {
+            padding: 0.35rem 0.7rem;
+            background: var(--bg); border: 1px solid var(--border);
+            border-radius: 6px; color: var(--muted); font-size: 0.75rem;
+            cursor: pointer; transition: border-color 0.2s, color 0.2s;
+        }
+
+        .presets button:hover { border-color: var(--primary); color: var(--text); }
+
+        /* ---- Log Viewer table (Tab 2) ---- */
+        .log-toolbar { display: flex; gap: 0.75rem; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; }
+
+        .log-toolbar button {
+            padding: 0.45rem 1rem; background: var(--primary); color: #fff;
+            border: none; border-radius: 6px; font-size: 0.82rem; font-weight: 600;
+            cursor: pointer; transition: opacity 0.2s;
+        }
+
+        .log-toolbar button:hover { opacity: 0.85; }
+
+        .log-toolbar span { color: var(--muted); font-size: 0.82rem; }
+
+        .table-wrap { overflow-x: auto; }
+
+        table.alert-table {
+            width: 100%; border-collapse: collapse; font-size: 0.8rem;
+        }
+
+        table.alert-table th {
+            position: sticky; top: 0;
+            background: var(--surface); color: var(--muted);
+            text-align: left; padding: 0.5rem 0.6rem;
+            border-bottom: 2px solid var(--border);
+            text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.05em;
+        }
+
+        table.alert-table td {
+            padding: 0.45rem 0.6rem;
+            border-bottom: 1px solid var(--border);
+            white-space: nowrap;
+            max-width: 220px; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        table.alert-table tr:hover td { background: rgba(79,143,247,0.06); }
+
+        .sev-critical { color: #ef4444; font-weight: 700; }
+        .sev-high     { color: #f97316; font-weight: 600; }
+        .sev-medium   { color: #fbbf24; }
+        .sev-low      { color: #38bdf8; }
+        .sev-info     { color: var(--muted); }
+
+        .empty-state { text-align: center; padding: 3rem 1rem; color: var(--muted); }
+
+        .expand-btn {
+            background: transparent; border: 1px solid var(--border); border-radius: 4px;
+            color: var(--muted); padding: 0.15rem 0.5rem; font-size: 0.72rem;
+            cursor: pointer; transition: border-color 0.2s, color 0.2s;
+        }
+
+        .expand-btn:hover { border-color: var(--primary); color: var(--text); }
+
+        /* ---- Chat (Tab 3) ---- */
+        .chat-container {
+            display: flex; flex-direction: column;
+            height: calc(100vh - 200px); min-height: 400px;
+        }
+
+        .chat-messages {
+            flex: 1; overflow-y: auto; display: flex; flex-direction: column;
+            gap: 0.75rem; padding: 1rem 0;
+        }
+
+        .chat-msg {
+            max-width: 85%; padding: 0.7rem 1rem;
+            border-radius: 12px; font-size: 0.88rem; line-height: 1.55;
+            word-break: break-word;
+        }
+
+        .chat-msg.user {
+            align-self: flex-end;
+            background: var(--primary); color: #fff;
+            border-bottom-right-radius: 4px;
+        }
+
+        .chat-msg.assistant {
+            align-self: flex-start;
+            background: var(--surface); border: 1px solid var(--border);
+            border-bottom-left-radius: 4px;
+        }
+
+        .chat-msg.assistant pre {
+            background: var(--bg); border: 1px solid var(--border);
+            border-radius: 6px; padding: 0.6rem; margin: 0.5rem 0;
+            font-size: 0.78rem; overflow-x: auto; white-space: pre-wrap;
+        }
+
+        .chat-msg.assistant code {
+            background: var(--bg); padding: 0.1rem 0.35rem;
+            border-radius: 4px; font-size: 0.82rem;
+        }
+
+        .chat-input-row {
+            display: flex; gap: 0.5rem; margin-top: 0.75rem;
+        }
+
+        .chat-input-row input {
+            flex: 1; padding: 0.7rem 0.85rem;
+            background: var(--bg); border: 1px solid var(--border);
+            border-radius: 8px; color: var(--text);
+            font-size: 0.88rem; outline: none;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+        }
+
+        .chat-input-row input:focus { border-color: var(--primary); }
+
+        .chat-input-row button {
+            padding: 0.7rem 1.2rem; background: var(--primary); color: #fff;
+            border: none; border-radius: 8px; font-size: 0.88rem;
+            font-weight: 600; cursor: pointer; transition: opacity 0.2s;
+            white-space: nowrap;
+        }
+
+        .chat-input-row button:hover { opacity: 0.9; }
+        .chat-input-row button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        /* ---- Detail modal ---- */
+        .modal-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(0,0,0,0.65); z-index: 100;
+            justify-content: center; align-items: center;
+        }
+
+        .modal-overlay.visible { display: flex; }
+
+        .modal-box {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 14px; padding: 1.5rem; width: 90%; max-width: 700px;
+            max-height: 80vh; overflow-y: auto;
+        }
+
+        .modal-box h3 { margin-bottom: 1rem; }
+
+        .modal-close {
+            float: right; background: transparent; border: none;
+            color: var(--muted); font-size: 1.3rem; cursor: pointer;
+        }
+
+        .modal-close:hover { color: var(--text); }
+    </style>
+</head>
+<body>
+
+<h1>&#128737; WAF Request Analyzer</h1>
+<p class="subtitle">AI-Powered Defence-in-Depth HTTP Request Analysis</p>
+
+<!-- ===== Tab bar ===== -->
+<div class="tab-bar">
+    <button class="tab-btn active" onclick="switchTab('test')">&#128737;&#65039; Test Request</button>
+    <button class="tab-btn" onclick="switchTab('logs')">&#128202; Log Viewer</button>
+    <button class="tab-btn" onclick="switchTab('copilot')">&#129302; SOC Copilot</button>
+</div>
+
+<!-- ===================================================================== -->
+<!-- TAB 1: Test Request (existing logic, unchanged)                       -->
+<!-- ===================================================================== -->
+<div id="tab-test" class="tab-panel active">
+    <div class="container">
+        <div class="card">
+            <h2>Quick Test Presets</h2>
+            <div class="presets">
+                <button onclick="loadPreset('xss')">XSS</button>
+                <button onclick="loadPreset('sqli')">SQL Injection</button>
+                <button onclick="loadPreset('traversal')">Path Traversal</button>
+                <button onclick="loadPreset('cmdi')">Command Injection</button>
+                <button onclick="loadPreset('benign')">Benign Request</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <h2>Raw HTTP Request</h2>
+            <label for="raw-http">Paste a full HTTP request below</label>
+            <textarea id="raw-http" rows="14" spellcheck="false"
+                placeholder="GET /path?param=value HTTP/1.1&#10;Host: example.com&#10;User-Agent: Mozilla/5.0&#10;Accept: text/html&#10;&#10;optional body here"></textarea>
+            <p class="hint">
+                Format: <code>METHOD /path HTTP/1.1</code>, then headers (one per line),
+                then a blank line, then the optional body.
+                Identical to what you'd see in Burp Suite, OWASP ZAP, or curl <code>--trace</code>.
+            </p>
+            <button id="submit-btn" class="btn-primary" onclick="analyzeRequest()">Analyze Request</button>
+        </div>
+
+        <div class="card result-panel" id="result-panel">
+            <h2>Analysis Result</h2>
+            <div id="result-content"></div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================================================================== -->
+<!-- TAB 2: Log Viewer                                                     -->
+<!-- ===================================================================== -->
+<div id="tab-logs" class="tab-panel">
+    <div class="container">
+        <div class="card">
+            <h2>Historical Alert Logs</h2>
+            <div class="log-toolbar">
+                <button onclick="loadAlerts()">&#128260; Refresh</button>
+                <span id="log-count"></span>
+            </div>
+            <div class="table-wrap" id="log-table-wrap">
+                <div class="empty-state" id="log-empty">Click <b>Refresh</b> to load alerts from the database.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===================================================================== -->
+<!-- TAB 3: SOC Copilot                                                    -->
+<!-- ===================================================================== -->
+<div id="tab-copilot" class="tab-panel">
+    <div class="container">
+        <div class="card chat-container">
+            <h2>SOC Copilot Chat</h2>
+            <div class="chat-messages" id="chat-messages">
+                <div class="chat-msg assistant">
+                    &#128075; I'm your SOC Copilot. Ask me about recent WAF alerts, attack patterns,
+                    or for mitigation recommendations (iptables, Nginx blocks, etc.).
+                </div>
+            </div>
+            <div class="chat-input-row">
+                <input id="chat-input" type="text" placeholder="Ask about recent attacks, mitigation rules…"
+                    onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendCopilotMsg();}">
+                <button id="chat-send-btn" onclick="sendCopilotMsg()">Send</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Detail modal -->
+<div class="modal-overlay" id="detail-modal" onclick="if(event.target===this)closeModal();">
+    <div class="modal-box">
+        <button class="modal-close" onclick="closeModal()">&times;</button>
+        <h3>Alert Detail</h3>
+        <pre class="raw-json" id="modal-json"></pre>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- Scripts                                                            -->
+<!-- ================================================================= -->
+<script>
+/* ---------- Tab switching ---------- */
+function switchTab(name) {
+    document.querySelectorAll('.tab-btn').forEach((b, i) => {
+        b.classList.toggle('active', b.textContent.trim().toLowerCase().includes(
+            name === 'test' ? 'test' : name === 'logs' ? 'log' : 'copilot'
+        ));
+    });
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+
+    if (name === 'logs') loadAlerts();
+}
+
+/* ---------- Tab 1: Test Request (unchanged logic) ---------- */
+const PRESETS = {
+    xss: [
+        'GET /search?q=%3Cscript%3Ealert(document.cookie)%3C%2Fscript%3E HTTP/1.1',
+        'Host: example.com',
+        'User-Agent: Mozilla/5.0',
+        'Accept: text/html',
+    ].join('\n'),
+    sqli: [
+        'POST /login HTTP/1.1',
+        'Host: example.com',
+        'Content-Type: application/x-www-form-urlencoded',
+        'Content-Length: 44',
+        '',
+        "username=admin' OR 1=1 --&password=anything",
+    ].join('\n'),
+    traversal: [
+        'GET /files?path=../../../../etc/passwd HTTP/1.1',
+        'Host: example.com',
+        'User-Agent: Mozilla/5.0',
+        'Accept: */*',
+    ].join('\n'),
+    cmdi: [
+        'GET /ping?host=127.0.0.1;cat%20/etc/shadow HTTP/1.1',
+        'Host: example.com',
+        'User-Agent: curl/8.0',
+        'Accept: */*',
+    ].join('\n'),
+    benign: [
+        'GET /api/products?page=1&limit=20 HTTP/1.1',
+        'Host: example.com',
+        'User-Agent: Mozilla/5.0',
+        'Accept: application/json',
+    ].join('\n'),
+};
+
+let pollTimer = null;
+
+function loadPreset(name) {
+    const p = PRESETS[name];
+    if (p) document.getElementById('raw-http').value = p;
+}
+
+function escapeHtml(str) {
+    const d = document.createElement('div');
+    d.textContent = str;
+    return d.innerHTML;
+}
+
+function renderVerdict(r, rawData) {
+    const verdict = r.verdict || 'unknown';
+    let badgeClass = 'benign';
+    if (verdict === 'malicious') badgeClass = 'malicious';
+    else if (verdict === 'pending') badgeClass = 'pending';
+    else if (verdict === 'error') badgeClass = 'error';
+
+    let html = `<span class="verdict-badge ${badgeClass}">${escapeHtml(verdict)}</span>`;
+    html += '<div class="result-meta">';
+    html += `<div><span class="key">Source:</span>${escapeHtml(r.source || '\u2014')}</div>`;
+    if (r.confidence != null)
+        html += `<div><span class="key">Confidence:</span>${(r.confidence * 100).toFixed(1)}%</div>`;
+    if (r.attack_type) html += `<div><span class="key">Attack Type:</span>${escapeHtml(r.attack_type)}</div>`;
+    if (r.matched_rule) html += `<div><span class="key">Matched Rule:</span>${escapeHtml(r.matched_rule)}</div>`;
+    if (r.reasoning) html += `<div><span class="key">Reasoning:</span>${escapeHtml(r.reasoning)}</div>`;
+    if (r.request_id) html += `<div><span class="key">Request ID:</span><code>${escapeHtml(r.request_id)}</code></div>`;
+    if (r.message) html += `<div><span class="key">Status:</span>${escapeHtml(r.message)}</div>`;
+    html += '</div>';
+    html += `<pre class="raw-json">${escapeHtml(JSON.stringify(rawData, null, 2))}</pre>`;
+    return html;
+}
+
+function showPending(requestId) {
+    const content = document.getElementById('result-content');
+    content.innerHTML =
+        `<span class="verdict-badge pending"><span class="spinner"></span>PENDING</span>` +
+        `<div class="result-meta">` +
+        `<div><span class="key">Request ID:</span><code>${escapeHtml(requestId)}</code></div>` +
+        `<div><span class="key">Status:</span>Queued for batch LLM analysis \u2013 polling for result\u2026</div>` +
+        `</div>`;
+}
+
+async function pollForResult(requestId) {
+    const panel = document.getElementById('result-panel');
+    const content = document.getElementById('result-content');
+    const btn = document.getElementById('submit-btn');
+    let attempts = 0;
+    const maxAttempts = 60;
+    const intervalMs = 1000;
+
+    showPending(requestId);
+    panel.classList.add('visible');
+
+    pollTimer = setInterval(async () => {
+        attempts++;
+        try {
+            const resp = await fetch(`/api/result/${encodeURIComponent(requestId)}`);
+            const data = await resp.json();
+            if (resp.status === 200 && data.success) {
+                clearInterval(pollTimer); pollTimer = null;
+                content.innerHTML = renderVerdict(data.result, data);
+                btn.disabled = false; btn.textContent = 'Analyze Request';
+                return;
+            }
+        } catch (_) {}
+        if (attempts >= maxAttempts) {
+            clearInterval(pollTimer); pollTimer = null;
+            content.innerHTML =
+                `<span class="verdict-badge error">TIMEOUT</span>` +
+                `<div class="result-meta">` +
+                `<div><span class="key">Request ID:</span><code>${escapeHtml(requestId)}</code></div>` +
+                `<div>Batch worker did not return a result within ${maxAttempts}s. ` +
+                `Check if the worker is running: <code>python -m workers.batch_processor</code></div></div>`;
+            btn.disabled = false; btn.textContent = 'Analyze Request';
+        }
+    }, intervalMs);
+}
+
+async function analyzeRequest() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+
+    const btn = document.getElementById('submit-btn');
+    const panel = document.getElementById('result-panel');
+    const content = document.getElementById('result-content');
+    const rawHttp = document.getElementById('raw-http').value.trim();
+
+    if (!rawHttp) {
+        content.innerHTML = '<p class="error-msg">Please enter a raw HTTP request.</p>';
+        panel.classList.add('visible');
+        return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Analyzing\u2026';
+    panel.classList.remove('visible');
+
+    try {
+        const resp = await fetch('/api/analyze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ raw_http: rawHttp })
+        });
+        const data = await resp.json();
+
+        if (data.success && data.result) {
+            const r = data.result;
+            if (resp.status === 202 && r.verdict === 'pending' && r.request_id) {
+                await pollForResult(r.request_id);
+                return;
+            }
+            content.innerHTML = renderVerdict(r, data);
+        } else {
+            content.innerHTML = `<p class="error-msg">${escapeHtml(data.error || 'Unknown error')}</p>
+                <pre class="raw-json">${escapeHtml(JSON.stringify(data, null, 2))}</pre>`;
+        }
+    } catch (err) {
+        content.innerHTML = `<p class="error-msg">Request failed: ${escapeHtml(err.message)}</p>`;
+    }
+
+    panel.classList.add('visible');
+    btn.disabled = false;
+    btn.textContent = 'Analyze Request';
+}
+
+/* ---------- Tab 2: Log Viewer ---------- */
+async function loadAlerts() {
+    const wrap = document.getElementById('log-table-wrap');
+    const countEl = document.getElementById('log-count');
+    wrap.innerHTML = '<div class="empty-state">Loading…</div>';
+
+    try {
+        const resp = await fetch('/api/alerts?limit=200');
+        const data = await resp.json();
+
+        if (!data.success || !data.alerts || data.alerts.length === 0) {
+            wrap.innerHTML = '<div class="empty-state">No alerts found in the database.</div>';
+            countEl.textContent = '0 rows';
+            return;
+        }
+
+        const alerts = data.alerts;
+        countEl.textContent = `${alerts.length} row(s)`;
+
+        let html = '<table class="alert-table"><thead><tr>' +
+            '<th>#</th><th>Timestamp</th><th>Source IP</th><th>Verdict</th>' +
+            '<th>Attack Type</th><th>Severity</th><th>Request ID</th><th></th>' +
+            '</tr></thead><tbody>';
+
+        alerts.forEach((a, i) => {
+            const mal = a.is_malicious ? 1 : 0;
+            const verdict = mal ? 'malicious' : 'benign';
+            const sevClass = 'sev-' + (a.severity || 'info').toLowerCase();
+            const ts = (a.timestamp || '').replace('T', ' ').slice(0, 19);
+            const reqId = (a.request_id || '').slice(0, 12) + '…';
+
+            html += `<tr>` +
+                `<td>${a.id || i + 1}</td>` +
+                `<td>${escapeHtml(ts)}</td>` +
+                `<td>${escapeHtml(a.source_ip || 'unknown')}</td>` +
+                `<td><span class="verdict-badge ${verdict}" style="font-size:0.72rem;padding:0.15rem 0.55rem;">${verdict}</span></td>` +
+                `<td>${escapeHtml(a.attack_type || '—')}</td>` +
+                `<td class="${sevClass}">${escapeHtml((a.severity || 'info').toUpperCase())}</td>` +
+                `<td title="${escapeHtml(a.request_id || '')}">${escapeHtml(reqId)}</td>` +
+                `<td><button class="expand-btn" onclick='showDetail(${JSON.stringify(JSON.stringify(a.full_context || "{}"))})'>Detail</button></td>` +
+                `</tr>`;
+        });
+
+        html += '</tbody></table>';
+        wrap.innerHTML = html;
+
+    } catch (err) {
+        wrap.innerHTML = `<div class="empty-state error-msg">Failed to load alerts: ${escapeHtml(err.message)}</div>`;
+    }
+}
+
+function showDetail(jsonStr) {
+    try {
+        const obj = JSON.parse(jsonStr);
+        document.getElementById('modal-json').textContent = JSON.stringify(obj, null, 2);
+    } catch {
+        document.getElementById('modal-json').textContent = jsonStr;
+    }
+    document.getElementById('detail-modal').classList.add('visible');
+}
+
+function closeModal() {
+    document.getElementById('detail-modal').classList.remove('visible');
+}
+
+/* ---------- Tab 3: SOC Copilot ---------- */
+function appendChatMsg(role, text) {
+    const box = document.getElementById('chat-messages');
+    const div = document.createElement('div');
+    div.className = 'chat-msg ' + role;
+
+    if (role === 'assistant') {
+        div.innerHTML = renderMarkdown(text);
+    } else {
+        div.textContent = text;
+    }
+
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+    return div;
+}
+
+function renderMarkdown(md) {
+    // Lightweight markdown for code blocks, inline code, bold, and newlines
+    let html = escapeHtml(md);
+    // Code blocks (```...```)
+    html = html.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
+    html = html.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
+    // Inline code
+    html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // Bold
+    html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    // Newlines
+    html = html.replace(/\n/g, '<br>');
+    return html;
+}
+
+async function sendCopilotMsg() {
+    const input = document.getElementById('chat-input');
+    const btn = document.getElementById('chat-send-btn');
+    const msg = input.value.trim();
+    if (!msg) return;
+
+    appendChatMsg('user', msg);
+    input.value = '';
+    btn.disabled = true;
+
+    const thinkingDiv = appendChatMsg('assistant', 'Thinking…');
+
+    try {
+        const resp = await fetch('/api/copilot/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: msg })
+        });
+        const data = await resp.json();
+
+        if (data.success && data.reply) {
+            thinkingDiv.innerHTML = renderMarkdown(data.reply);
+        } else {
+            thinkingDiv.innerHTML = `<span class="error-msg">${escapeHtml(data.error || 'Unknown error')}</span>`;
+        }
+    } catch (err) {
+        thinkingDiv.innerHTML = `<span class="error-msg">Request failed: ${escapeHtml(err.message)}</span>`;
+    }
+
+    btn.disabled = false;
+    document.getElementById('chat-messages').scrollTop = 999999;
+    input.focus();
+}
+</script>
+</body>
+</html>
